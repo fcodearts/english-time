@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌍 EnglishTime — Aprende inglés en familia</title>
+<link rel="stylesheet" href="tailwind.css">
+</head>
+<body>
+<button class="sndBtn" id="voiceBtn" style="right:72px" title="Cambiar de voz">🎙️</button>
+<button class="sndBtn" id="sndBtn" title="Silenciar">🔊</button>
+
+<!-- ============ INICIO ============ -->
+<div class="view show" id="homeView">
+  <header>
+    <h1>🌍 EnglishTime</h1>
+    <div class="sub">Aprende inglés en familia — jugando y a tu ritmo</div>
+  </header>
+  <div id="profiles">
+    <button class="pCard" id="kidHome">
+      <span class="heroIc" id="heroKidIc"></span>
+      <span class="nm">Modo Peques</span>
+      <span class="ds">Animales, colores, números y más…<br>¡escucha, toca y gana estrellas!</span>
+      <span class="age">6 a 10 años</span>
+    </button>
+    <button class="pCard" id="adultHome">
+      <span class="heroIc" id="heroGrannyIc"></span>
+      <span class="nm">Modo Abuela</span>
+      <span class="ds">Frases útiles con audio,<br>letra grande y muchas repeticiones</span>
+      <span class="age">Para toda la familia</span>
+    </button>
+  </div>
+  <footer>
+    🔊 Todas las palabras y frases están grabadas con voz natural (Jenny) y suenan en cualquier dispositivo, incluso sin internet.<br>
+    🎙️ ¿La voz no te convence? Pulsa el micrófono para probar otra y quédate con la que más te guste.<br>
+    Hecho con ❤️ para practicar en familia · fcodearts
+  </footer>
+</div>
+
+<!-- ============ MODO PEQUES ============ -->
+<div class="view" id="kidsView">
+  <div class="vbar">
+    <button class="backBtn" id="kidsBack">⬅ Inicio</button>
+    <div class="vTitle">🧒 Modo Peques — ¡elige un tema!</div>
+  </div>
+  <div class="grid" id="kidsGrid"></div>
+</div>
+
+<!-- ============ MODO ADULTOS ============ -->
+<div class="view" id="adultView">
+  <div class="vbar">
+    <button class="backBtn" id="adultBack">⬅ Inicio</button>
+    <div class="vTitle">👵 Frases para el día a día</div>
+    <button class="fontBtn" id="fontBtn" title="Cambiar tamaño de letra">A+ letra</button>
+  </div>
+  <div class="grid" id="adultGrid"></div>
+  <div class="tipBox">
+    💡 <b>Consejo:</b> toca la tarjeta de una frase para ver su significado, pulsa 🔊 para oírla y 🐢 para oírla despacio.
+    Cuando te salgan bien, practica con el test. ¡Se puede equivocar las veces que haga falta, sin prisa!
+  </div>
+</div>
+
+<!-- ============ LECTURA DE LECCIÓN (ADULTOS) ============ -->
+<div class="view" id="learnView">
+  <div class="vbar">
+    <button class="backBtn" id="learnBack">⬅ Volver</button>
+    <div class="vTitle" id="lvTitle">Lección</div>
+  </div>
+  <div id="lvList"></div>
+  <button id="lvQuiz">✏️ ¡Practicar! (5 preguntas)</button>
+</div>
+
+<!-- ============ VISTA DE JUEGO / TEST ============ -->
+<div class="view" id="gameView">
+  <div class="vbar">
+    <button class="backBtn" id="gvBack">⬅ Volver</button>
+    <div class="vTitle" id="gvTitle">Juego</div>
+  </div>
+  <div id="gvStage"></div>
+</div>
+
+<script>
+"use strict";
+/* ================= utilidades ================= */
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+window.__errs=[];addEventListener("error",e=>window.__errs.push(String(e.message||e)));
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const pick=(a,n)=>shuffle(a).slice(0,n);
+let timers=[];
+const clearTimers=()=>{timers.forEach(clearTimeout);timers=[]};
+const later=(fn,ms)=>{timers.push(setTimeout(fn,ms))};
+
+/* ================= sonido ================= */
+const S={ctx:null,on:true,
+  init(){if(!this.ctx){try{this.ctx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}},
+  tone(f,d,type,g,when){if(!this.on||!this.ctx)return;try{
+    const t=this.ctx.currentTime+(when||0),o=this.ctx.createOscillator(),v=this.ctx.createGain();
+    o.type=type||"sine";o.frequency.value=f;v.gain.setValueAtTime(g||.15,t);
+    v.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(v);v.connect(this.ctx.destination);
+    o.start(t);o.stop(t+d);}catch(e){}},
+  pop(){this.init();this.tone(620,.08,"triangle",.12)},
+  good(){this.init();this.tone(660,.12,"sine",.16);this.tone(880,.2,"sine",.16,.1)},
+  bad(){this.init();this.tone(200,.28,"sawtooth",.07)},
+  win(){this.init();[523,659,784,1047].forEach((f,i)=>this.tone(f,.24,"triangle",.15,i*.13))}
+};
+$("#sndBtn").onclick=()=>{S.on=!S.on;$("#sndBtn").textContent=S.on?"🔊":"🔇";if(S.on)S.pop();
+  try{speechSynthesis.cancel()}catch(e){}};
+
+/* ================= voz (TTS inglés) ================= */
+let voiceEN=null, voiceCands=[];
+const FEMININE=/samantha|karen|moira|tessa|victoria|allison|ava|susan|zira|aria|jenny|cortex|female|woman|flo|shelley|sandy|google/i;
+const MASCULINE=/\bdaniel\b|\bred\b|\bralph\b|\bfred\b|\beddy\b|\brishi\b|\brocko\b|\balbert\b|\bjunior\b|male/i;
+const EXOTIC=/bahh|boing|buenas|bufón|burbujas|campanas|malas|órgano|superestrella|susurro|trinoids|violonchelos|wobble|zarvox/i;
+const PREF=["flo","shelley","sandy","karen","moira","tessa","ava","susan","zira","aria","jenny","google us english","google uk english female","samantha"];
+function buildVoices(){try{
+  const vs=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang)&&!EXOTIC.test(v.name));
+  const fem=vs.filter(v=>FEMININE.test(v.name)&&!MASCULINE.test(v.name));
+  const pool=fem.length?fem:vs;
+  const rank=n=>{const i=PREF.findIndex(p=>n.toLowerCase().includes(p));
+    const us=/estados unidos|\(us\)/i.test(n)?0:1; /* misma voz: primero la americana */
+    return ((i<0?99:i)*2)+us};
+  voiceCands=pool.slice().sort((a,b)=>rank(a.name)-rank(b.name));
+  let saved=null;try{saved=localStorage.getItem("et_voice")}catch(e){}
+  voiceEN=voiceCands.find(v=>v.name===saved)||voiceCands[0]||null;
+}catch(e){}}
+try{speechSynthesis.onvoiceschanged=buildVoices;buildVoices();}catch(e){}
+$("#voiceBtn").onclick=()=>{if(!voiceCands.length)return;
+  const i=voiceCands.indexOf(voiceEN);voiceEN=voiceCands[(i+1)%voiceCands.length];
+  try{localStorage.setItem("et_voice",voiceEN.name)}catch(e){}
+  S.pop();say("Hi! This is my voice.")};
+function tts(text,rate){try{speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);u.lang="en-US";if(voiceEN)u.voice=voiceEN;
+  u.rate=rate||.95;u.pitch=1.12;speechSynthesis.speak(u);}catch(e){}}
+/* audio pregrabado (voz Jenny) con respaldo a la voz del navegador */
+const slug=s=>String(s).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+const audCache={};
+function say(text,rate,src){if(!S.on)return;
+  if(src){try{let a=audCache[src];if(!a)a=audCache[src]=new Audio(src);
+    try{speechSynthesis.cancel()}catch(e){}
+    a.currentTime=0;const pr=a.play();if(pr&&pr.catch)pr.catch(()=>tts(text,rate));}
+    catch(e){tts(text,rate)}}
+  else tts(text,rate);}
+const kSrc=(p,w)=>"audio/k-"+p.id+"-"+slug(w)+".mp3";
+const aSrc=(l,p,slow)=>"audio/a-"+l.id+"-"+slug(p.en)+(slow?"-slow":"")+".mp3";
+
+/* ================= persistencia ================= */
+const bGet=k=>{try{return +localStorage.getItem("et_"+k)||0}catch(e){return 0}};
+const bSet=(k,v)=>{try{localStorage.setItem("et_"+k,v)}catch(e){}};
+const dGet=k=>{try{return localStorage.getItem("et_"+k)==="1"}catch(e){return false}};
+const dSet=k=>{try{localStorage.setItem("et_"+k,"1")}catch(e){}};
+
+/* ================= confetti ================= */
+let confT=null;
+function confetti(){const box=document.createElement("div");box.className="confetti";
+  const em=["🎉","⭐","🎈","✨","🌟"];
+  for(let i=0;i<36;i++){const s=document.createElement("span");s.textContent=em[i%em.length];
+    s.style.left=Math.random()*100+"vw";s.style.animationDelay=(Math.random()*.8)+"s";
+    s.style.fontSize=(16+Math.random()*22)+"px";box.appendChild(s)}
+  document.body.appendChild(box);clearTimeout(confT);confT=setTimeout(()=>box.remove(),3200);}
+
+/* ================= vistas ================= */
+function show(id){["homeView","kidsView","adultView","learnView","gameView"].forEach(v=>
+  $("#"+v).classList.toggle("show",v===id));window.scrollTo(0,0)}
+
+/* ================= ilustraciones SVG (dibujos) ================= */
+const SK="#fcd9b8",SKS="#c2855a",INK="#3f3f46";
+const FACE=`<circle cx="42" cy="44" r="3" fill="${INK}"/><circle cx="58" cy="44" r="3" fill="${INK}"/><path d="M43 54 q7 6 14 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/><ellipse cx="34" cy="51" rx="4" ry="2.6" fill="#fda4af" opacity=".75"/><ellipse cx="66" cy="51" rx="4" ry="2.6" fill="#fda4af" opacity=".75"/>`;
+const GLASS=`<g stroke="#6b7280" stroke-width="2.6" fill="rgba(255,255,255,.4)"><circle cx="42" cy="44" r="7.5"/><circle cx="58" cy="44" r="7.5"/><path d="M49.5 44 h1"/></g>`;
+const artSVG={
+/* animales */
+dog:`<svg viewBox="0 0 100 100"><ellipse cx="26" cy="34" rx="11" ry="19" fill="#a1662f" stroke="#5b3a1e" stroke-width="3" transform="rotate(-18 26 34)"/><ellipse cx="74" cy="34" rx="11" ry="19" fill="#a1662f" stroke="#5b3a1e" stroke-width="3" transform="rotate(18 74 34)"/><circle cx="50" cy="54" r="29" fill="#c98a4b" stroke="#5b3a1e" stroke-width="3"/><circle cx="40" cy="47" r="3.4" fill="${INK}"/><circle cx="60" cy="47" r="3.4" fill="${INK}"/><ellipse cx="50" cy="62" rx="12" ry="9" fill="#f3d3a7"/><ellipse cx="50" cy="58" rx="5" ry="4" fill="${INK}"/><path d="M44 68 q6 5 12 0" stroke="${INK}" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>`,
+cat:`<svg viewBox="0 0 100 100"><path d="M30 40 L23 13 L45 30 Z" fill="#8d99ae" stroke="#4a5568" stroke-width="3" stroke-linejoin="round"/><path d="M70 40 L77 13 L55 30 Z" fill="#8d99ae" stroke="#4a5568" stroke-width="3" stroke-linejoin="round"/><path d="M31 36 L27 20 L40 31 Z" fill="#f9a8d4"/><path d="M69 36 L73 20 L60 31 Z" fill="#f9a8d4"/><circle cx="50" cy="56" r="29" fill="#b0baca" stroke="#4a5568" stroke-width="3"/><circle cx="40" cy="50" r="3.4" fill="#2d3748"/><circle cx="60" cy="50" r="3.4" fill="#2d3748"/><path d="M46 60 L50 64 L54 60" stroke="#2d3748" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M50 64 q-3 5 -8 4 M50 64 q3 5 8 4" stroke="#2d3748" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M13 52 h14 M13 62 h14 M73 52 h14 M73 62 h14" stroke="#4a5568" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+bird:`<svg viewBox="0 0 100 100"><path d="M46 26 q2 -12 12 -10 q-5 5 -4 12" fill="#fbbf24" stroke="#b45309" stroke-width="2.4" stroke-linejoin="round"/><circle cx="50" cy="55" r="27" fill="#60a5fa" stroke="#1e40af" stroke-width="3"/><circle cx="41" cy="48" r="3.4" fill="#1e293b"/><path d="M55 52 l15 4 l-15 7 z" fill="#fb923c" stroke="#c2410c" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="38" cy="62" rx="10" ry="6.5" fill="#93c5fd" stroke="#1e40af" stroke-width="2.5" transform="rotate(-28 38 62)"/><path d="M42 82 l-3 8 M56 82 l3 8" stroke="#b45309" stroke-width="3" stroke-linecap="round"/></svg>`,
+fish:`<svg viewBox="0 0 100 100"><path d="M18 50 q24 -26 46 0 q-22 26 -46 0" fill="#fb923c" stroke="#c2410c" stroke-width="3" stroke-linejoin="round"/><path d="M64 50 l19 -15 v30 z" fill="#fb923c" stroke="#c2410c" stroke-width="3" stroke-linejoin="round"/><circle cx="33" cy="46" r="3.4" fill="#7c2d12"/><path d="M39 57 q6 4 12 0" stroke="#7c2d12" stroke-width="2.5" fill="none" stroke-linecap="round"/><path d="M46 40 q4 6 0 12" stroke="#c2410c" stroke-width="2.4" fill="none"/><circle cx="86" cy="28" r="3.4" fill="#7dd3fc"/><circle cx="91" cy="17" r="2.2" fill="#7dd3fc"/></svg>`,
+cow:`<svg viewBox="0 0 100 100"><path d="M24 26 q-9 -10 -2 -15 q8 -2 12 8" fill="#fca5a5" stroke="#b91c1c" stroke-width="2.5"/><path d="M76 26 q9 -10 2 -15 q-8 -2 -12 8" fill="#fca5a5" stroke="#b91c1c" stroke-width="2.5"/><ellipse cx="21" cy="42" rx="8" ry="5" fill="#f9a8d4" stroke="#be185d" stroke-width="2" transform="rotate(-30 21 42)"/><ellipse cx="79" cy="42" rx="8" ry="5" fill="#f9a8d4" stroke="#be185d" stroke-width="2" transform="rotate(30 79 42)"/><circle cx="50" cy="52" r="29" fill="#f8fafc" stroke="#475569" stroke-width="3"/><path d="M30 34 q10 -8 18 -2 q-4 10 -14 10 q-6 -2 -4 -8" fill="#334155"/><circle cx="42" cy="50" r="3.4" fill="#1e293b"/><circle cx="60" cy="50" r="3.4" fill="#1e293b"/><ellipse cx="50" cy="68" rx="16" ry="11" fill="#f9a8d4" stroke="#be185d" stroke-width="2.5"/><circle cx="45" cy="67" r="2.2" fill="#be185d"/><circle cx="55" cy="67" r="2.2" fill="#be185d"/></svg>`,
+pig:`<svg viewBox="0 0 100 100"><path d="M27 30 L20 16 L35 22 Z" fill="#f9a8d4" stroke="#be185d" stroke-width="2.5" stroke-linejoin="round"/><path d="M73 30 L80 16 L65 22 Z" fill="#f9a8d4" stroke="#be185d" stroke-width="2.5" stroke-linejoin="round"/><circle cx="50" cy="54" r="29" fill="#f9a8d4" stroke="#be185d" stroke-width="3"/><circle cx="40" cy="46" r="3.4" fill="#831843"/><circle cx="60" cy="46" r="3.4" fill="#831843"/><ellipse cx="50" cy="62" rx="13" ry="9" fill="#f472b6" stroke="#be185d" stroke-width="2.5"/><circle cx="45" cy="62" r="2.4" fill="#831843"/><circle cx="55" cy="62" r="2.4" fill="#831843"/><path d="M36 74 q4 3 8 1 M56 75 q4 2 8 -1" stroke="#be185d" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`,
+horse:`<svg viewBox="0 0 100 100"><path d="M33 30 L26 7 L45 22 Z" fill="#8a5a2b" stroke="#5b3a1e" stroke-width="3" stroke-linejoin="round"/><path d="M67 30 L74 7 L55 22 Z" fill="#8a5a2b" stroke="#5b3a1e" stroke-width="3" stroke-linejoin="round"/><path d="M43 21 q7 -9 14 0 q-7 7 -14 0" fill="#5b3a1e"/><ellipse cx="50" cy="47" rx="26" ry="24" fill="#a1662f" stroke="#5b3a1e" stroke-width="3"/><ellipse cx="50" cy="72" rx="16" ry="14" fill="#c98a4b" stroke="#5b3a1e" stroke-width="3"/><circle cx="40" cy="42" r="3.4" fill="#3f2a14"/><circle cx="60" cy="42" r="3.4" fill="#3f2a14"/><circle cx="44" cy="72" r="2.6" fill="#5b3a1e"/><circle cx="56" cy="72" r="2.6" fill="#5b3a1e"/><path d="M45 80 q5 4 10 0" stroke="#5b3a1e" stroke-width="2.5" fill="none" stroke-linecap="round"/></svg>`,
+sheep:`<svg viewBox="0 0 100 100"><g fill="#f8f9fa" stroke="#ced4da" stroke-width="2.5"><circle cx="30" cy="46" r="13"/><circle cx="50" cy="37" r="14"/><circle cx="70" cy="46" r="13"/><circle cx="37" cy="62" r="12"/><circle cx="63" cy="62" r="12"/></g><ellipse cx="50" cy="53" rx="14" ry="13" fill="#e9c7a7" stroke="#b08968" stroke-width="2.5"/><ellipse cx="33" cy="45" rx="5" ry="3.4" fill="#e9c7a7" transform="rotate(-24 33 45)"/><ellipse cx="67" cy="45" rx="5" ry="3.4" fill="#e9c7a7" transform="rotate(24 67 45)"/><circle cx="45" cy="51" r="2.6" fill="${INK}"/><circle cx="55" cy="51" r="2.6" fill="${INK}"/><path d="M47 58 q3 2.4 6 0" stroke="${INK}" stroke-width="2.2" fill="none" stroke-linecap="round"/><path d="M38 74 v9 M62 74 v9" stroke="#495057" stroke-width="4.4" stroke-linecap="round"/></svg>`,
+/* comida */
+apple:`<svg viewBox="0 0 100 100"><circle cx="50" cy="58" r="26" fill="#ef4444" stroke="#991b1b" stroke-width="3"/><path d="M50 33 q1 -9 7 -12" stroke="#65a30d" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M56 27 q11 -7 15 2 q-9 7 -15 -2" fill="#4ade80" stroke="#166534" stroke-width="2"/><ellipse cx="40" cy="49" rx="7" ry="4" fill="rgba(255,255,255,.45)" transform="rotate(-30 40 49)"/><circle cx="43" cy="56" r="2.8" fill="#7f1d1d"/><circle cx="57" cy="56" r="2.8" fill="#7f1d1d"/><path d="M45 64 q5 4 10 0" stroke="#7f1d1d" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
+banana:`<svg viewBox="0 0 100 100"><path d="M20 30 q2 36 32 46 q28 8 34 -8 q-26 4 -38 -14 q-9 -14 -9 -26 q-1 -9 -19 2" fill="#fde047" stroke="#a16207" stroke-width="3" stroke-linejoin="round"/><path d="M20 30 q-4 -6 -2 -10 q6 -2 8 6" fill="#854d0e"/><path d="M84 68 q6 -2 6 -8" stroke="#854d0e" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`,
+milk:`<svg viewBox="0 0 100 100"><path d="M32 24 h36 l-5 54 q-13 6 -26 0 z" fill="#e0f2fe" stroke="#0369a1" stroke-width="3" stroke-linejoin="round"/><path d="M36 46 h28 l-3 30 q-11 5 -22 0 z" fill="#ffffff"/><path d="M32 24 l8 -10 h20 l8 10" fill="#bae6fd" stroke="#0369a1" stroke-width="3" stroke-linejoin="round"/><path d="M40 54 v18" stroke="#bae6fd" stroke-width="4" stroke-linecap="round"/></svg>`,
+bread:`<svg viewBox="0 0 100 100"><path d="M22 48 q0 -18 28 -18 q28 0 28 18 l0 20 q0 10 -10 10 l-36 0 q-10 0 -10 -10 z" fill="#d97706" stroke="#92400e" stroke-width="3" stroke-linejoin="round"/><path d="M26 46 q2 -12 24 -12 q22 0 24 12 q-12 -6 -24 -6 q-12 0 -24 6" fill="#fbbf24"/><path d="M36 44 q4 6 0 12 M50 42 q4 6 0 12 M64 44 q4 6 0 12" stroke="#92400e" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
+egg:`<svg viewBox="0 0 100 100"><ellipse cx="50" cy="56" rx="25" ry="31" fill="#fffbeb" stroke="#d6d3d1" stroke-width="3"/><ellipse cx="41" cy="40" rx="6" ry="9" fill="rgba(255,255,255,.9)" transform="rotate(-20 41 40)"/><circle cx="43" cy="54" r="2.8" fill="#57534e"/><circle cx="57" cy="54" r="2.8" fill="#57534e"/><path d="M45 62 q5 4 10 0" stroke="#57534e" stroke-width="2.4" fill="none" stroke-linecap="round"/><ellipse cx="37" cy="60" rx="3.6" ry="2.4" fill="#fda4af" opacity=".8"/><ellipse cx="63" cy="60" rx="3.6" ry="2.4" fill="#fda4af" opacity=".8"/></svg>`,
+cheese:`<svg viewBox="0 0 100 100"><path d="M16 66 l50 -28 q16 -7 18 8 l0 20 q0 8 -8 8 l-52 0 q-8 0 -8 -8 z" fill="#fbbf24" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/><path d="M16 66 l50 -28 q16 -7 18 8 q-34 10 -68 28 z" fill="#fde68a" opacity=".6"/><circle cx="36" cy="64" r="4.4" fill="#d97706"/><circle cx="56" cy="58" r="3.6" fill="#d97706"/><circle cx="68" cy="66" r="3" fill="#d97706"/></svg>`,
+pizza:`<svg viewBox="0 0 100 100"><path d="M50 12 L88 82 q-38 15 -76 0 z" fill="#fbbf24" stroke="#b45309" stroke-width="3" stroke-linejoin="round"/><path d="M50 22 L79 76 q-29 11 -58 0 z" fill="#fde68a"/><circle cx="44" cy="46" r="5" fill="#ef4444" stroke="#b91c1c" stroke-width="2"/><circle cx="60" cy="62" r="5" fill="#ef4444" stroke="#b91c1c" stroke-width="2"/><circle cx="39" cy="66" r="4.4" fill="#ef4444" stroke="#b91c1c" stroke-width="2"/><circle cx="56" cy="38" r="3.4" fill="#16a34a"/><circle cx="48" cy="58" r="3" fill="#16a34a"/></svg>`,
+"ice cream":`<svg viewBox="0 0 100 100"><path d="M36 52 l14 36 l14 -36 z" fill="#f59e0b" stroke="#92400e" stroke-width="3" stroke-linejoin="round"/><path d="M40 58 l20 14 M46 54 l16 22 M60 58 l-20 14 M54 54 l-16 22" stroke="#92400e" stroke-width="2" opacity=".6"/><circle cx="50" cy="38" r="18" fill="#f9a8d4" stroke="#be185d" stroke-width="3"/><circle cx="44" cy="36" r="2.4" fill="#831843"/><circle cx="56" cy="36" r="2.4" fill="#831843"/><path d="M46 43 q4 3 8 0" stroke="#831843" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="50" cy="17" r="4.4" fill="#ef4444" stroke="#991b1b" stroke-width="2"/></svg>`,
+/* familia */
+mother:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#f472b6" stroke="#be185d" stroke-width="3"/><path d="M24 46 q-2 -28 26 -28 q28 0 26 28 l-2 20 q-5 4 -6 -3 l1 -15 q-11 7 -19 7 q-8 0 -19 -7 l1 15 q-1 7 -6 3 z" fill="#7c3f1d" stroke="#5b2e14" stroke-width="2.5" stroke-linejoin="round"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/>${FACE}<circle cx="27" cy="57" r="2.4" fill="#fbbf24"/><circle cx="73" cy="57" r="2.4" fill="#fbbf24"/></svg>`,
+father:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#3b82f6" stroke="#1e40af" stroke-width="3"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M27 42 q1 -24 23 -24 q22 0 23 24 q-7 -11 -23 -11 q-16 0 -23 11" fill="#374151"/>${FACE}</svg>`,
+grandmother:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#a855f7" stroke="#7e22ce" stroke-width="3"/><circle cx="50" cy="15" r="9" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.5"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M27 42 q2 -22 23 -22 q21 0 23 22 q-9 -9 -23 -9 q-14 0 -23 9" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.5"/>${FACE}${GLASS}<path d="M33 52 q-2 3 -1 6 M67 52 q2 3 1 6" stroke="#c2855a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`,
+grandfather:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#14b8a6" stroke="#0f766e" stroke-width="3"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M27 46 q0 -9 4 -13 l2 13 z" fill="#e5e7eb"/><path d="M73 46 q0 -9 -4 -13 l-2 13 z" fill="#e5e7eb"/><circle cx="42" cy="44" r="3" fill="${INK}"/><circle cx="58" cy="44" r="3" fill="${INK}"/>${GLASS}<path d="M40 56 q10 -5 20 0 q-10 5 -20 0" fill="#9ca3af"/><path d="M44 62 q6 4 12 0" stroke="${INK}" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
+sister:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#ef4444" stroke="#b91c1c" stroke-width="3"/><circle cx="22" cy="44" r="9" fill="#b45309"/><circle cx="78" cy="44" r="9" fill="#b45309"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M28 40 q4 -20 22 -20 q18 0 22 20 q-10 -8 -22 -8 q-12 0 -22 8" fill="#b45309"/><path d="M16 36 l9 5 l-9 5 z" fill="#f472b6"/><path d="M84 36 l-9 5 l9 5 z" fill="#f472b6"/>${FACE}</svg>`,
+brother:`<svg viewBox="0 0 100 100"><path d="M22 94 q4 -20 28 -20 q24 0 28 20 z" fill="#22c55e" stroke="#15803d" stroke-width="3"/><circle cx="50" cy="44" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M28 40 q2 -22 22 -22 q20 0 22 22 q-8 -9 -22 -9 q-14 0 -22 9" fill="#92400e"/><path d="M50 18 q-1 -7 6 -7" stroke="#92400e" stroke-width="3" fill="none" stroke-linecap="round"/>${FACE}</svg>`,
+baby:`<svg viewBox="0 0 100 100"><path d="M28 94 q4 -16 22 -16 q18 0 22 16 z" fill="#facc15" stroke="#a16207" stroke-width="3"/><circle cx="50" cy="48" r="26" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M50 22 q-2 -9 7 -8" stroke="#a16207" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="41" cy="46" r="3.2" fill="${INK}"/><circle cx="59" cy="46" r="3.2" fill="${INK}"/><ellipse cx="34" cy="54" rx="4.4" ry="3" fill="#fda4af"/><ellipse cx="66" cy="54" rx="4.4" ry="3" fill="#fda4af"/><circle cx="50" cy="61" r="6" fill="#60a5fa" stroke="#1e40af" stroke-width="2.5"/><circle cx="50" cy="61" r="2.2" fill="#1e40af"/></svg>`,
+family:`<svg viewBox="0 0 100 100"><path d="M6 96 q3 -16 19 -16 q16 0 19 16 z" fill="#3b82f6" stroke="#1e40af" stroke-width="2.6"/><circle cx="25" cy="56" r="15" fill="${SK}" stroke="${SKS}" stroke-width="2.6"/><path d="M11 53 q1 -15 14 -15 q13 0 14 15 q-5 -7 -14 -7 q-9 0 -14 7" fill="#374151"/><circle cx="20" cy="55" r="2.2" fill="${INK}"/><circle cx="30" cy="55" r="2.2" fill="${INK}"/><path d="M21 61 q4 3 8 0" stroke="${INK}" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M56 96 q3 -16 19 -16 q16 0 19 16 z" fill="#f472b6" stroke="#be185d" stroke-width="2.6"/><circle cx="75" cy="56" r="15" fill="${SK}" stroke="${SKS}" stroke-width="2.6"/><path d="M60 57 q-1 -18 15 -18 q16 0 15 18 l-2 10 q-3 2 -3 -3 l1 -8 q-6 4 -11 4 q-5 0 -11 -4 l1 8 q0 5 -3 3 z" fill="#7c3f1d"/><circle cx="70" cy="55" r="2.2" fill="${INK}"/><circle cx="80" cy="55" r="2.2" fill="${INK}"/><path d="M71 61 q4 3 8 0" stroke="${INK}" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M35 96 q2 -13 15 -13 q13 0 15 13 z" fill="#facc15" stroke="#a16207" stroke-width="2.6"/><circle cx="50" cy="70" r="12.5" fill="${SK}" stroke="${SKS}" stroke-width="2.6"/><path d="M50 57 q-1 -6 5 -6" stroke="#a16207" stroke-width="2.6" fill="none" stroke-linecap="round"/><circle cx="46" cy="69" r="2" fill="${INK}"/><circle cx="54" cy="69" r="2" fill="${INK}"/><path d="M47 74.4 q3 2.4 6 0" stroke="${INK}" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`,
+/* el cuerpo */
+eye:`<svg viewBox="0 0 100 100"><path d="M14 52 q18 -24 36 0 q-18 20 -36 0" fill="#ffffff" stroke="#334155" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="52" r="9.4" fill="#0ea5e9"/><circle cx="32" cy="52" r="4.2" fill="#0f172a"/><circle cx="29" cy="49" r="2" fill="#fff"/><path d="M16 34 q16 -10 33 -3" stroke="#334155" stroke-width="3.6" fill="none" stroke-linecap="round"/><path d="M62 34 l7 -9 M76 42 l10 -6 M82 56 l11 -2" stroke="#fbbf24" stroke-width="3.4" stroke-linecap="round"/></svg>`,
+ear:`<svg viewBox="0 0 100 100"><path d="M56 20 q19 -5 22 13 q2 16 -10 26 q-8 6 -15 4 q8 -11 6 -25 q-2 -14 -3 -18" fill="${SK}" stroke="${SKS}" stroke-width="3" stroke-linejoin="round"/><path d="M55 33 q8 3 6 15 q-1 7 -6 10" stroke="${SKS}" stroke-width="2.6" fill="none" stroke-linecap="round"/><path d="M40 28 q-15 9 -13 26 q2 15 15 22" stroke="#c2855a" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".5"/></svg>`,
+nose:`<svg viewBox="0 0 100 100"><path d="M50 20 q-5 21 -11 29 q-5 9 4 12 q7 2 14 0 q9 -3 4 -12 q-6 -8 -11 -29" fill="${SK}" stroke="${SKS}" stroke-width="3" stroke-linejoin="round"/><circle cx="43" cy="63" r="2.2" fill="#b45309"/><circle cx="57" cy="63" r="2.2" fill="#b45309"/><path d="M44 72 q6 4 12 0" stroke="#c2855a" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".6"/></svg>`,
+mouth:`<svg viewBox="0 0 100 100"><path d="M26 50 q13 -15 24 -7 q11 -8 24 7 q-11 17 -24 17 q-13 0 -24 -17" fill="#f87171" stroke="#b91c1c" stroke-width="3" stroke-linejoin="round"/><path d="M28 50 q22 7 44 0" stroke="#b91c1c" stroke-width="2.4" fill="none"/><ellipse cx="42" cy="44" rx="6" ry="2.6" fill="rgba(255,255,255,.5)" transform="rotate(-14 42 44)"/></svg>`,
+hand:`<svg viewBox="0 0 100 100"><g fill="${SK}" stroke="${SKS}" stroke-width="3"><rect x="32" y="46" width="36" height="34" rx="13"/><rect x="30" y="28" width="9.4" height="28" rx="4.7"/><rect x="41" y="22" width="9.4" height="34" rx="4.7"/><rect x="52" y="24" width="9.4" height="32" rx="4.7"/><rect x="63" y="32" width="9.4" height="24" rx="4.7"/><rect x="18" y="52" width="9.4" height="22" rx="4.7" transform="rotate(32 22 62)"/></g><path d="M40 62 h20" stroke="${SKS}" stroke-width="2.2" opacity=".55" stroke-linecap="round"/></svg>`,
+foot:`<svg viewBox="0 0 100 100"><g transform="translate(24,16)"><path d="M10 8 q-8 24 1 39 q7 12 21 10 q13 -3 11 -15 q-2 -11 -13 -15 l-6 -19 q-8 -9 -14 0" fill="${SK}" stroke="${SKS}" stroke-width="3" stroke-linejoin="round"/><circle cx="33" cy="48" r="2.4" fill="${SKS}"/><circle cx="26" cy="53" r="2" fill="${SKS}"/><circle cx="19" cy="55" r="1.7" fill="${SKS}"/></g><path d="M30 84 q20 8 40 0" stroke="#c2855a" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".5"/></svg>`,
+tooth:`<svg viewBox="0 0 100 100"><path d="M30 20 q-13 4 -11 21 q2 14 8 31 q4 13 11 13 q5 0 6 -11 q1 -8 6 -8 q5 0 6 8 q1 11 6 11 q7 0 11 -13 q6 -17 8 -31 q2 -17 -11 -21 q-10 -3 -20 2 q-10 -5 -20 -2" fill="#ffffff" stroke="#94a3b8" stroke-width="3" stroke-linejoin="round"/><path d="M35 29 q-4 2 -4 9" stroke="#cbd5e1" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="42" cy="48" r="2.6" fill="#334155"/><circle cx="58" cy="48" r="2.6" fill="#334155"/><path d="M44 56 q6 4 12 0" stroke="#334155" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`,
+leg:`<svg viewBox="0 0 100 100"><rect x="37" y="10" width="26" height="11" rx="4" fill="#1d4ed8" stroke="#1e3a8a" stroke-width="2.6"/><path d="M39 21 h22 l-3 48 h-16 z" fill="#3b82f6" stroke="#1e40af" stroke-width="3" stroke-linejoin="round"/><ellipse cx="50" cy="77" rx="17" ry="8.4" fill="#7c3f1d" stroke="#5b2e14" stroke-width="2.6"/><path d="M36 77 q14 -6 28 0" stroke="#5b2e14" stroke-width="2" fill="none" opacity=".6"/></svg>`,
+/* menús de inicio */
+heroKid:`<svg viewBox="0 0 100 100"><path d="M64 82 q16 -8 20 -26" stroke="${SK}" stroke-width="9" fill="none" stroke-linecap="round"/><circle cx="85" cy="53" r="6.4" fill="${SK}" stroke="${SKS}" stroke-width="2.6"/><path d="M26 96 q3 -26 24 -26 q21 0 24 26 z" fill="#14b8a6" stroke="#0f766e" stroke-width="3"/><path d="M50 72 v24" stroke="#0f766e" stroke-width="2.4" opacity=".5"/><circle cx="50" cy="38" r="24" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M26 36 q2 -25 24 -25 q22 0 24 25 q-9 -13 -24 -13 q-15 0 -24 13" fill="#6b3f1d"/><path d="M46 12 q4 -6 10 -4" stroke="#6b3f1d" stroke-width="3.4" fill="none" stroke-linecap="round"/><circle cx="42" cy="38" r="3" fill="${INK}"/><circle cx="58" cy="38" r="3" fill="${INK}"/><path d="M43 47 q7 6 14 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/><ellipse cx="35" cy="45" rx="4" ry="2.6" fill="#fda4af" opacity=".8"/><ellipse cx="65" cy="45" rx="4" ry="2.6" fill="#fda4af" opacity=".8"/></svg>`,
+heroGranny:`<svg viewBox="0 0 100 100"><circle cx="50" cy="12" r="8.4" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.4"/><path d="M24 96 q4 -22 26 -22 q22 0 26 22 z" fill="#a855f7" stroke="#7e22ce" stroke-width="3"/><circle cx="50" cy="40" r="23" fill="${SK}" stroke="${SKS}" stroke-width="3"/><path d="M27 38 q2 -22 23 -22 q21 0 23 22 q-9 -9 -23 -9 q-14 0 -23 9" fill="#e5e7eb" stroke="#9ca3af" stroke-width="2.5"/><circle cx="42" cy="40" r="3" fill="${INK}"/><circle cx="58" cy="40" r="3" fill="${INK}"/><g stroke="#6b7280" stroke-width="2.6" fill="rgba(255,255,255,.4)"><circle cx="42" cy="40" r="7.4"/><circle cx="58" cy="40" r="7.4"/><path d="M49.4 40 h1.2"/></g><path d="M43 50 q7 6 14 0" stroke="${INK}" stroke-width="2.6" fill="none" stroke-linecap="round"/><ellipse cx="34" cy="47" rx="4" ry="2.6" fill="#fda4af" opacity=".8"/><ellipse cx="66" cy="47" rx="4" ry="2.6" fill="#fda4af" opacity=".8"/><path d="M31 48 q-2 3 -1 6 M69 48 q2 3 1 6" stroke="#c2855a" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="50" cy="84" r="3" fill="#fbbf24" stroke="#b45309" stroke-width="1.6"/></svg>`,
+/* lecciones de la abuela */
+"l-saludos":`<svg viewBox="0 0 100 100"><g fill="${SK}" stroke="${SKS}" stroke-width="3"><rect x="30" y="44" width="40" height="36" rx="14"/><rect x="28" y="24" width="10" height="30" rx="5"/><rect x="40" y="16" width="10" height="38" rx="5"/><rect x="52" y="18" width="10" height="36" rx="5"/><rect x="64" y="28" width="10" height="26" rx="5"/><rect x="16" y="52" width="10" height="24" rx="5" transform="rotate(30 21 64)"/></g><path d="M84 26 q5 -5 6 -11 M88 42 q8 -2 11 -7" stroke="#f59e0b" stroke-width="3.6" fill="none" stroke-linecap="round"/></svg>`,
+"l-cortesia":`<svg viewBox="0 0 100 100"><path d="M46 86 q-32 -21 -32 -44 q0 -17 16 -17 q11 0 16 10 q5 -10 16 -10 q16 0 16 17 q0 23 -32 44" fill="#f472b6" stroke="#be185d" stroke-width="3" stroke-linejoin="round"/><ellipse cx="33" cy="34" rx="7" ry="4.4" fill="rgba(255,255,255,.55)" transform="rotate(-24 33 34)"/><path d="M84 14 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3 z" fill="#fbbf24" stroke="#b45309" stroke-width="1.6"/></svg>`,
+"l-restaurante":`<svg viewBox="0 0 100 100"><circle cx="50" cy="56" r="25" fill="#ffffff" stroke="#94a3b8" stroke-width="3"/><circle cx="50" cy="56" r="14" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="2.4"/><g stroke="#64748b" stroke-width="3.2" stroke-linecap="round" fill="none"><path d="M13 22 v13 M18 22 v13 M23 22 v13 M13 33 q5 7 10 0 M18 38 v22"/></g><path d="M83 22 q8 12 1 24 l-3 0 q-5 -13 2 -24 z" fill="#94a3b8" stroke="#64748b" stroke-width="2.4"/><path d="M82.5 48 v16" stroke="#64748b" stroke-width="3.6" stroke-linecap="round"/></svg>`,
+"l-viaje":`<svg viewBox="0 0 100 100"><path d="M12 30 l26 -9 l24 9 l26 -9 v50 l-26 9 l-24 -9 l-26 9 z" fill="#bbf7d0" stroke="#15803d" stroke-width="3" stroke-linejoin="round"/><path d="M38 21 v50 M62 30 v50" stroke="#15803d" stroke-width="2.4" opacity=".7"/><path d="M22 58 q13 -20 25 -8 q11 11 25 -9" stroke="#0369a1" stroke-width="3" fill="none" stroke-dasharray="5 5" stroke-linecap="round"/><circle cx="72" cy="41" r="7.4" fill="#ef4444" stroke="#991b1b" stroke-width="2.6"/><circle cx="72" cy="41" r="2.6" fill="#ffffff"/></svg>`,
+"l-tiempo":`<svg viewBox="0 0 100 100"><rect x="16" y="22" width="68" height="62" rx="10" fill="#ffffff" stroke="#334155" stroke-width="3"/><path d="M16 34 q0 -12 10 -12 h48 q10 0 10 12 v8 h-68 z" fill="#ef4444" stroke="#b91c1c" stroke-width="2.6"/><rect x="30" y="12" width="6" height="15" rx="3" fill="#64748b"/><rect x="64" y="12" width="6" height="15" rx="3" fill="#64748b"/><g fill="#cbd5e1"><rect x="26" y="50" width="12" height="10" rx="2"/><rect x="44" y="50" width="12" height="10" rx="2"/><rect x="62" y="50" width="12" height="10" rx="2"/><rect x="26" y="66" width="12" height="10" rx="2"/><rect x="62" y="66" width="12" height="10" rx="2"/></g><rect x="44" y="66" width="12" height="10" rx="2" fill="#fbbf24" stroke="#b45309" stroke-width="2"/></svg>`,
+"l-casa":`<svg viewBox="0 0 100 100"><rect x="66" y="22" width="9" height="18" rx="2" fill="#b91c1c" stroke="#7f1d1d" stroke-width="2"/><rect x="24" y="48" width="52" height="38" rx="4" fill="#fde68a" stroke="#92400e" stroke-width="3"/><path d="M12 50 L50 14 L88 50" fill="none" stroke="#dc2626" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/><rect x="43" y="60" width="14" height="26" rx="3" fill="#92400e"/><circle cx="54" cy="73" r="1.6" fill="#fde68a"/><rect x="29" y="56" width="10" height="10" rx="2" fill="#7dd3fc" stroke="#0369a1" stroke-width="2"/><rect x="61" y="56" width="10" height="10" rx="2" fill="#7dd3fc" stroke="#0369a1" stroke-width="2"/><circle cx="82" cy="16" r="3" fill="#e2e8f0"/><circle cx="88" cy="10" r="2.2" fill="#e2e8f0"/></svg>`};
+/* colores: manchitas de pintura */
+const COLS={red:["#ef4444","#991b1b"],blue:["#3b82f6","#1e40af"],green:["#22c55e","#15803d"],yellow:["#facc15","#a16207"],purple:["#a855f7","#7e22ce"],orange:["#fb923c","#c2410c"],black:["#334155","#0f172a"],white:["#f8fafc","#64748b"]};
+for(const c in COLS){const[f,s]=COLS[c];
+  artSVG[c]=`<svg viewBox="0 0 100 100"><path d="M50 13 q33 8 33 37 q0 30 -33 35 q-33 -5 -33 -35 q0 -29 33 -37" fill="${f}" stroke="${s}" stroke-width="3"/><ellipse cx="38" cy="37" rx="9.5" ry="5.4" fill="rgba(255,255,255,.5)" transform="rotate(-28 38 37)"/><path d="M63 74 q3 7 -2 11" stroke="${s}" stroke-width="3" fill="none" stroke-linecap="round" opacity=".55"/></svg>`;}
+/* números: tarjeta con el dígito y sus puntos */
+const NUMS=["","one","two","three","four","five","six","seven","eight"];
+for(let n=1;n<=8;n++){const gap=n>4?8.4:10.5,x0=50-(n-1)*gap/2;let dots="";
+  for(let i=0;i<n;i++)dots+=`<circle cx="${(x0+i*gap).toFixed(1)}" cy="71" r="3.6" fill="#0284c7"/>`;
+  artSVG[NUMS[n]]=`<svg viewBox="0 0 100 100"><rect x="16" y="11" width="68" height="78" rx="16" fill="#ffffff" stroke="#0ea5e9" stroke-width="4"/><text x="50" y="52" text-anchor="middle" font-size="38" font-weight="900" fill="#0369a1" font-family="Verdana,Arial,sans-serif">${n}</text>${dots}</svg>`;}
+const art=w=>artSVG[w.en]||w.em;
+
+/* ================= datos: peques ================= */
+const KID_PACKS=[
+ {id:"animales",t:"Animales",e:"🐾",grad:"linear-gradient(160deg,#69db7c,#2f9e44)",words:[
+   {en:"dog",es:"perro",em:"🐶"},{en:"cat",es:"gato",em:"🐱"},{en:"bird",es:"pájaro",em:"🐦"},
+   {en:"fish",es:"pez",em:"🐟"},{en:"cow",es:"vaca",em:"🐮"},{en:"pig",es:"cerdo",em:"🐷"},
+   {en:"horse",es:"caballo",em:"🐴"},{en:"sheep",es:"oveja",em:"🐑"}]},
+ {id:"colores",t:"Colores",e:"🎨",grad:"linear-gradient(160deg,#ff8787,#e03131)",words:[
+   {en:"red",es:"rojo",em:"🟥"},{en:"blue",es:"azul",em:"🟦"},{en:"green",es:"verde",em:"🟩"},
+   {en:"yellow",es:"amarillo",em:"🟨"},{en:"purple",es:"morado",em:"🟪"},{en:"orange",es:"naranja",em:"🟧"},
+   {en:"black",es:"negro",em:"⬛"},{en:"white",es:"blanco",em:"⬜"}]},
+ {id:"numeros",t:"Números",e:"🔢",grad:"linear-gradient(160deg,#4dabf7,#1c7ed6)",words:[
+   {en:"one",es:"uno",em:"1️⃣"},{en:"two",es:"dos",em:"2️⃣"},{en:"three",es:"tres",em:"3️⃣"},
+   {en:"four",es:"cuatro",em:"4️⃣"},{en:"five",es:"cinco",em:"5️⃣"},{en:"six",es:"seis",em:"6️⃣"},
+   {en:"seven",es:"siete",em:"7️⃣"},{en:"eight",es:"ocho",em:"8️⃣"}]},
+ {id:"comida",t:"Comida",e:"🍎",grad:"linear-gradient(160deg,#ffa94d,#e8590c)",words:[
+   {en:"apple",es:"manzana",em:"🍎"},{en:"banana",es:"plátano",em:"🍌"},{en:"milk",es:"leche",em:"🥛"},
+   {en:"bread",es:"pan",em:"🍞"},{en:"egg",es:"huevo",em:"🥚"},{en:"cheese",es:"queso",em:"🧀"},
+   {en:"pizza",es:"pizza",em:"🍕"},{en:"ice cream",es:"helado",em:"🍦"}]},
+ {id:"familia",t:"Familia",e:"👨‍👩‍👧",grad:"linear-gradient(160deg,#f783ac,#d6336c)",words:[
+   {en:"mother",es:"madre",em:"👩"},{en:"father",es:"padre",em:"👨"},{en:"grandmother",es:"abuela",em:"👵"},
+   {en:"grandfather",es:"abuelo",em:"👴"},{en:"sister",es:"hermana",em:"👧"},{en:"brother",es:"hermano",em:"👦"},
+   {en:"baby",es:"bebé",em:"👶"},{en:"family",es:"familia",em:"👨‍👩‍👧‍👦"}]},
+ {id:"cuerpo",t:"El cuerpo",e:"🙋",grad:"linear-gradient(160deg,#b197fc,#7048e8)",words:[
+   {en:"eye",es:"ojo",em:"👁️"},{en:"ear",es:"oído",em:"👂"},{en:"nose",es:"nariz",em:"👃"},
+   {en:"mouth",es:"boca",em:"👄"},{en:"hand",es:"mano",em:"✋"},{en:"foot",es:"pie",em:"🦶"},
+   {en:"tooth",es:"diente",em:"🦷"},{en:"leg",es:"pierna",em:"🦵"}]}
+];
+
+/* ================= datos: adultos ================= */
+const ADULT_LESSONS=[
+ {id:"saludos",t:"Saludos y presentaciones",e:"👋",phrases:[
+   {en:"Good morning",es:"Buenos días"},{en:"Good afternoon",es:"Buenas tardes"},
+   {en:"Good night",es:"Buenas noches"},{en:"Hello",es:"Hola"},
+   {en:"How are you?",es:"¿Cómo estás?"},{en:"I am fine, thank you",es:"Estoy bien, gracias"},
+   {en:"What is your name?",es:"¿Cómo te llamas?"},{en:"My name is Ana",es:"Me llamo Ana"},
+   {en:"Nice to meet you",es:"Encantada de conocerte"},{en:"See you later",es:"Hasta luego"}]},
+ {id:"cortesia",t:"Frases de cortesía",e:"🙏",phrases:[
+   {en:"Please",es:"Por favor"},{en:"Thank you very much",es:"Muchas gracias"},
+   {en:"You are welcome",es:"De nada"},{en:"Excuse me",es:"Perdone"},
+   {en:"I am sorry",es:"Lo siento"},{en:"Yes",es:"Sí"},{en:"No",es:"No"},
+   {en:"Help me, please",es:"Ayúdeme, por favor"},{en:"I do not understand",es:"No entiendo"},
+   {en:"Can you repeat that, please?",es:"¿Puede repetirlo, por favor?"}]},
+ {id:"restaurante",t:"En el restaurante",e:"🍽️",phrases:[
+   {en:"A table for two, please",es:"Una mesa para dos, por favor"},{en:"The menu, please",es:"El menú, por favor"},
+   {en:"I would like soup",es:"Me gustaría sopa"},{en:"Water, please",es:"Agua, por favor"},
+   {en:"Coffee, please",es:"Café, por favor"},{en:"The bill, please",es:"La cuenta, por favor"},
+   {en:"It is delicious",es:"Está delicioso"},{en:"I am hungry",es:"Tengo hambre"},
+   {en:"Cheers",es:"Salud"},{en:"Very good",es:"Muy bueno"}]},
+ {id:"viaje",t:"De viaje",e:"✈️",phrases:[
+   {en:"Where is the airport?",es:"¿Dónde está el aeropuerto?"},{en:"Where is the hotel?",es:"¿Dónde está el hotel?"},
+   {en:"How much is it?",es:"¿Cuánto cuesta?"},{en:"A ticket, please",es:"Un billete, por favor"},
+   {en:"Turn left",es:"Gire a la izquierda"},{en:"Turn right",es:"Gire a la derecha"},
+   {en:"Straight ahead",es:"Siga recto"},{en:"Where is my luggage?",es:"¿Dónde está mi equipaje?"},
+   {en:"Have a good trip",es:"Buen viaje"},{en:"The train station",es:"La estación de tren"}]},
+ {id:"tiempo",t:"Números y días",e:"🕐",phrases:[
+   {en:"What time is it?",es:"¿Qué hora es?"},{en:"It is two o clock",es:"Son las dos"},
+   {en:"It is half past nine",es:"Son las nueve y media"},{en:"Monday",es:"Lunes"},
+   {en:"Tuesday",es:"Martes"},{en:"Wednesday",es:"Miércoles"},{en:"Thursday",es:"Jueves"},
+   {en:"Friday",es:"Viernes"},{en:"Saturday",es:"Sábado"},{en:"Sunday",es:"Domingo"}]},
+ {id:"casa",t:"En casa",e:"🏠",phrases:[
+   {en:"The kitchen",es:"La cocina"},{en:"The bathroom",es:"El baño"},{en:"My home",es:"Mi casa"},
+   {en:"Big",es:"Grande"},{en:"Small",es:"Pequeño"},{en:"Where is the key?",es:"¿Dónde está la llave?"},
+   {en:"Open the window, please",es:"Abra la ventana, por favor"},{en:"Close the door, please",es:"Cierre la puerta, por favor"},
+   {en:"The garden",es:"El jardín"},{en:"Thank you for everything",es:"Gracias por todo"}]}
+];
+
+/* ================= estado de navegación ================= */
+let curMode="kids", curPack=null, curLesson=null;
+$("#gvBack").onclick=()=>{S.pop();clearTimers();
+  if(curMode==="adult"){show(curLesson?"learnView":"adultView")}else{show(curPack?"kidsView":"kidsView")}};
+$("#kidsBack").onclick=()=>{S.pop();show("homeView")};
+$("#adultBack").onclick=()=>{S.pop();show("homeView")};
+$("#learnBack").onclick=()=>{S.pop();show("adultView")};
+$("#kidHome").onclick=()=>{S.pop();show("kidsView")};
+$("#adultHome").onclick=()=>{S.pop();show("adultView")};
+
+/* ================= modo peques: catálogo ================= */
+function renderKids(){const g=$("#kidsGrid");g.innerHTML="";
+  KID_PACKS.forEach(p=>{const b=document.createElement("button");b.className="gcard";
+    b.style.background=p.grad;
+    b.innerHTML=`<span class="collage">${p.words.slice(0,3).map(w=>artSVG[w.en]||w.em).join("")}</span><span class="nm">${p.t}</span>
+      <span class="ds">${p.words.length} palabras nuevas</span>
+      <span class="bestb">🏆 ${bGet("best_"+p.id+"_listen")+bGet("best_"+p.id+"_words")}</span>`;
+    b.onclick=()=>{S.pop();openPack(p)};g.appendChild(b)})}
+
+function openPack(p){curPack=p;curMode="kids";show("gameView");
+  $("#gvTitle").innerHTML=`<span class="ttlIc">${p.words.slice(0,2).map(w=>artSVG[w.en]||w.em).join("")}</span> ${p.t}`;
+  $("#gvStage").innerHTML=`<div class="packMenu">
+    <button class="pmBtn" id="pmListen"><b>🎧 Escucha y toca</b><span>Escuchas una palabra y tocas su dibujo</span></button>
+    <button class="pmBtn" id="pmWords"><b>🔤 ¿Cómo se dice?</b><span>Ves un dibujo y eliges la palabra en inglés</span></button>
+  </div>`;
+  $("#pmListen").onclick=()=>{S.pop();mountListen(p)};
+  $("#pmWords").onclick=()=>{S.pop();mountWords(p)};
+}
+
+function resultBox(stars,score,total,msg){
+  const st="★★★".slice(0,0)+"⭐".repeat(stars)+"▫️".repeat(3-stars);
+  return `<div class="resBox"><div class="resStars">${st}</div>
+    <div class="resMsg">${msg}</div>
+    <div class="resScore">Aciertos: ${score} de ${total}</div>
+    <div class="resBtns"><button id="againBtn">🔁 Otra vez</button><button id="homeBtn">🏠 Hecho</button></div></div>`;
+}
+function bindResult(restart,home){$("#againBtn").onclick=()=>{S.pop();clearTimers();restart()};
+  $("#homeBtn").onclick=()=>{S.pop();clearTimers();home()}}
+
+function mountListen(pack){clearTimers();curMode="kids";curPack=pack;
+  const ws=shuffle(pack.words),N=Math.min(6,ws.length);let qi=0,score=0,locked=false;
+  const stage=$("#gvStage");$("#gvTitle").textContent="🎧 "+pack.t;
+  function render(){const w=ws[qi];
+    const opts=shuffle([w,...pick(pack.words.filter(x=>x!==w),3)]);
+    stage.innerHTML=`<div class="qInfo">Pregunta ${qi+1} de ${N} · ⭐ ${score}</div>
+      <button class="listenBtn" id="replay">🔊</button>
+      <div class="qHint">¿Cuál es "${w.en}"? Tócalo 👇</div>
+      <div class="optGrid">${opts.map(o=>`<button class="optEm" data-en="${o.en}">${art(o)}</button>`).join("")}</div>`;
+    say(w.en,.95,kSrc(pack,w.en));
+    $("#replay").onclick=()=>{S.pop();say(w.en,.95,kSrc(pack,w.en))};
+    $$(".optEm").forEach(b=>b.onclick=()=>{if(locked)return;locked=true;
+      if(b.dataset.en===w.en){score++;S.good();b.classList.add("ok")}
+      else{S.bad();b.classList.add("ko");
+        const r=$$(".optEm").find(x=>x.dataset.en===w.en);if(r)r.classList.add("ok")}
+      say(w.en,.95,kSrc(pack,w.en));later(next,1500)});}
+  function next(){locked=false;qi++;if(qi>=N)return finish();render()}
+  function finish(){const stars=score===N?3:score>=Math.ceil(N*.75)?2:score>=Math.ceil(N*.5)?1:0;
+    const key="best_"+pack.id+"_listen";if(score>bGet(key))bSet(key,score);
+    stage.innerHTML=resultBox(stars,score,N,
+      stars===3?"¡PERFECTO! 🎉":stars===2?"¡Muy bien! 💪":stars===1?"¡Buen intento! 🌟":"¡Sigue practicando! ❤️");
+    if(stars>=2){S.win();confetti()}
+    bindResult(()=>mountListen(pack),()=>{renderKids();show("kidsView")});}
+  render();
+}
+
+function mountWords(pack){clearTimers();curMode="kids";curPack=pack;
+  const ws=shuffle(pack.words),N=Math.min(6,ws.length);let qi=0,score=0,locked=false;
+  const stage=$("#gvStage");$("#gvTitle").textContent="🔤 "+pack.t;
+  function render(){const w=ws[qi];
+    const opts=shuffle([w,...pick(pack.words.filter(x=>x!==w),3)]);
+    stage.innerHTML=`<div class="qInfo">Pregunta ${qi+1} de ${N} · ⭐ ${score}</div>
+      <div class="bigEm">${art(w)}</div>
+      <div class="qHint">¿Cómo se dice en inglés? 👇</div>
+      <div class="optGrid words">${opts.map(o=>`<button class="optWord" data-en="${o.en}">${o.en}</button>`).join("")}</div>`;
+    $$(".optWord").forEach(b=>b.onclick=()=>{if(locked)return;locked=true;
+      if(b.dataset.en===w.en){score++;S.good();b.classList.add("ok")}
+      else{S.bad();b.classList.add("ko");
+        const r=$$(".optWord").find(x=>x.dataset.en===w.en);if(r)r.classList.add("ok")}
+      say(w.en,.95,kSrc(pack,w.en));later(next,1500)});}
+  function next(){locked=false;qi++;if(qi>=N)return finish();render()}
+  function finish(){const stars=score===N?3:score>=Math.ceil(N*.75)?2:score>=Math.ceil(N*.5)?1:0;
+    const key="best_"+pack.id+"_words";if(score>bGet(key))bSet(key,score);
+    stage.innerHTML=resultBox(stars,score,N,
+      stars===3?"¡PERFECTO! 🎉":stars===2?"¡Muy bien! 💪":stars===1?"¡Buen intento! 🌟":"¡Sigue practicando! ❤️");
+    if(stars>=2){S.win();confetti()}
+    bindResult(()=>mountWords(pack),()=>{renderKids();show("kidsView")});}
+  render();
+}
+
+/* ================= modo adultos: catálogo ================= */
+function renderAdult(){const g=$("#adultGrid");g.innerHTML="";
+  ADULT_LESSONS.forEach(l=>{const b=document.createElement("button");b.className="gcard";
+    b.style.background="linear-gradient(160deg,#9775fa,#5f3dc4)";
+    b.innerHTML=`${dGet("done_"+l.id)?'<span class="doneb">✅ ¡Aprendida!</span>':""}
+      <span class="ic">${artSVG["l-"+l.id]||l.e}</span><span class="nm">${l.t}</span>
+      <span class="ds">${l.phrases.length} frases con audio</span>
+      <span class="bestb">🏆 ${bGet("bestq_"+l.id)}/5</span>`;
+    b.onclick=()=>{S.pop();openLesson(l)};g.appendChild(b)})}
+
+function openLesson(l){curLesson=l;show("learnView");
+  $("#lvTitle").textContent=l.e+" "+l.t;
+  $("#lvList").innerHTML=l.phrases.map((p,i)=>`
+    <div class="phCard" data-i="${i}">
+      <div class="phTop"><span class="phEn">${p.en}</span>
+        <span class="phBtns">
+          <button class="phSay" data-say="${i}" title="Escuchar">🔊</button>
+          <button class="phSlow" data-slow="${i}" title="Despacio">🐢</button>
+        </span></div>
+      <div class="phEs">${p.es}</div>
+      <div class="phTap">👆 toca la tarjeta para ver qué significa</div>
+    </div>`).join("");
+}
+$("#lvList").addEventListener("click",e=>{
+  const sb=e.target.closest("[data-say]");
+  if(sb){S.pop();const p=curLesson.phrases[+sb.dataset.say];say(p.en,.95,aSrc(curLesson,p));return}
+  const sl=e.target.closest("[data-slow]");
+  if(sl){S.pop();const p=curLesson.phrases[+sl.dataset.slow];say(p.en,.55,aSrc(curLesson,p,true));return}
+  const c=e.target.closest(".phCard");
+  if(c){c.classList.toggle("rev");
+    if(c.classList.contains("rev")){const p=curLesson.phrases[+c.dataset.i];say(p.en,.95,aSrc(curLesson,p))}}
+});
+$("#lvQuiz").onclick=()=>{S.pop();mountAdultQuiz(curLesson)};
+
+function mountAdultQuiz(l){clearTimers();curMode="adult";curLesson=l;
+  const ps=shuffle(l.phrases).slice(0,5);let qi=0,score=0,locked=false;
+  const stage=$("#gvStage");$("#gvTitle").textContent="✏️ "+l.t;
+  function render(){const p=ps[qi];const dir=qi%2; /* 0: inglés→español, 1: español→inglés */
+    const opts=shuffle([p,...pick(l.phrases.filter(x=>x!==p),3)]);
+    const qHTML=dir===0
+      ?`<div class="qPhrase">${p.en}</div><div class="qHint">¿Qué significa? (🔊 para oírla)</div><button class="replayQ" id="rq">🔊</button>`
+      :`<div class="qPhrase es">${p.es}</div><div class="qHint">¿Cómo se dice en inglés? 👇</div>`;
+    stage.innerHTML=`<div class="qInfo">Pregunta ${qi+1} de 5 · ⭐ ${score}</div>${qHTML}
+      <div class="optGrid words">${opts.map(o=>`<button class="optWord" data-en="${o.en}">${dir===0?o.es:o.en}</button>`).join("")}</div>`;
+    if(dir===0)say(p.en,.95,aSrc(l,p));
+    const rq=$("#rq");if(rq)rq.onclick=()=>{S.pop();say(p.en,.95,aSrc(l,p))};
+    $$(".optWord").forEach(b=>b.onclick=()=>{if(locked)return;locked=true;
+      if(b.dataset.en===p.en){score++;S.good();b.classList.add("ok")}
+      else{S.bad();b.classList.add("ko");
+        const r=$$(".optWord").find(x=>x.dataset.en===p.en);if(r)r.classList.add("ok")}
+      say(p.en,.95,aSrc(l,p));later(next,1600)});}
+  function next(){locked=false;qi++;if(qi>=ps.length)return finish();render()}
+  function finish(){const stars=score>=5?3:score>=4?2:score>=3?1:0;
+    const key="bestq_"+l.id;if(score>bGet(key))bSet(key,score);
+    if(score>=4)dSet("done_"+l.id);
+    stage.innerHTML=resultBox(stars,score,5,
+      stars===3?"¡Excelente! 🎉":stars===2?"¡Muy bien! 💪":stars===1?"¡Buen progreso! 🌟":"Repasemos otra vez ❤️");
+    if(stars>=2){S.win();confetti()}
+    bindResult(()=>mountAdultQuiz(l),()=>{renderAdult();show("adultView")});}
+  render();
+}
+
+/* ================= letra grande ================= */
+let bigOn=false;
+try{bigOn=localStorage.getItem("et_bigf")==="1"}catch(e){}
+function applyBig(){document.body.classList.toggle("bigf",!!bigOn);
+  $("#fontBtn").textContent=bigOn?"A- letra":"A+ letra"}
+$("#fontBtn").onclick=()=>{bigOn=!bigOn;S.pop();applyBig();
+  try{localStorage.setItem("et_bigf",bigOn?"1":"0")}catch(e){}};
+applyBig();
+
+/* ================= arranque ================= */
+$("#heroKidIc").innerHTML=artSVG.heroKid;$("#heroGrannyIc").innerHTML=artSVG.heroGranny;
+renderKids();renderAdult();show("homeView");
+
+/* ================= ganchos de test ================= */
+window.__et={show,openPack,mountListen,mountWords,openLesson,mountAdultQuiz,
+  KID_PACKS,ADULT_LESSONS,
+  voice:()=>voiceEN?voiceEN.name:null,
+  voices:()=>voiceCands.map(v=>v.name),
+  aud:()=>Object.fromEntries(Object.entries(audCache).map(([k,a])=>[k,{rs:a.readyState,ct:Math.round(a.currentTime*100)/100,err:!!a.error}])),
+  state:()=>({curMode,curPack:curPack&&curPack.id,curLesson:curLesson&&curLesson.id})};
+</script>
+</body>
+</html>
